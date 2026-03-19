@@ -93,6 +93,9 @@ export interface CliArgs {
   rawOutput: boolean | undefined;
   acceptRawOutputRisk: boolean | undefined;
   isCommand: boolean | undefined;
+  authOpenaiBaseUrl: string | undefined;
+  authOpenaiApiKey: string | undefined;
+  disableTools: boolean | undefined;
 }
 
 export async function parseArguments(
@@ -289,6 +292,18 @@ export async function parseArguments(
         .option('accept-raw-output-risk', {
           type: 'boolean',
           description: 'Suppress the security warning when using --raw-output.',
+        })
+        .option('auth-openai-base-url', {
+          type: 'string',
+          description: 'Base URL for OpenAI-compatible endpoint.',
+        })
+        .option('auth-openai-api-key', {
+          type: 'string',
+          description: 'API Key for OpenAI-compatible endpoint.',
+        })
+        .option('disable-tools', {
+          type: 'boolean',
+          description: 'Disable all tool calling.',
         }),
     )
     // Register MCP subcommands
@@ -618,6 +633,10 @@ export async function loadCliConfig(
     extraExcludes.push(ASK_USER_TOOL_NAME);
   }
 
+  if (argv.disableTools) {
+    extraExcludes.push('*');
+  }
+
   const excludeTools = mergeExcludeTools(settings, extraExcludes);
 
   // Create a settings object that includes CLI overrides for policy generation
@@ -712,6 +731,7 @@ export async function loadCliConfig(
     policyEngineConfig,
     policyUpdateConfirmationRequest,
     excludeTools,
+    noTools: argv.disableTools,
     toolDiscoveryCommand: settings.tools?.discoveryCommand,
     toolCallCommand: settings.tools?.callCommand,
     mcpServerCommand,
@@ -827,6 +847,20 @@ export async function loadCliConfig(
       };
     },
     enableConseca: settings.security?.enableConseca,
+    security: {
+      auth: {
+        openai: {
+          baseUrl:
+            process.env['OPENAI_BASE_URL'] ||
+            argv.authOpenaiBaseUrl ||
+            settings.security?.auth?.openai?.baseUrl,
+          apiKey:
+            process.env['OPENAI_API_KEY'] ||
+            argv.authOpenaiApiKey ||
+            settings.security?.auth?.openai?.apiKey,
+        },
+      },
+    },
   });
 }
 

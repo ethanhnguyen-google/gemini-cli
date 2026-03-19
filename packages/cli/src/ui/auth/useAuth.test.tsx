@@ -46,6 +46,7 @@ describe('useAuth', () => {
     vi.resetAllMocks();
     delete process.env['GEMINI_API_KEY'];
     delete process.env['GEMINI_DEFAULT_AUTH_TYPE'];
+    delete process.env['GEMINI_CLI_DISABLE_ENV_AUTH'];
   });
 
   afterEach(() => {
@@ -131,7 +132,7 @@ describe('useAuth', () => {
       refreshAuth: vi.fn(),
     } as unknown as Config;
 
-    const createSettings = (selectedType?: AuthType) =>
+    const createSettings = (selectedType: AuthType | null = null) =>
       ({
         merged: {
           security: {
@@ -154,8 +155,10 @@ describe('useAuth', () => {
     });
 
     it('should set error if no auth type is selected and no env key', async () => {
+      process.env['GEMINI_CLI_DISABLE_ENV_AUTH'] = 'true';
+      delete process.env['GEMINI_API_KEY'];
       const { result } = renderHook(() =>
-        useAuthCommand(createSettings(undefined), mockConfig),
+        useAuthCommand(createSettings(null), mockConfig),
       );
 
       await waitFor(() => {
@@ -167,9 +170,10 @@ describe('useAuth', () => {
     });
 
     it('should set error if no auth type is selected but env key exists', async () => {
+      process.env['GEMINI_CLI_DISABLE_ENV_AUTH'] = 'true';
       process.env['GEMINI_API_KEY'] = 'env-key';
       const { result } = renderHook(() =>
-        useAuthCommand(createSettings(undefined), mockConfig),
+        useAuthCommand(createSettings(null), mockConfig),
       );
 
       await waitFor(() => {

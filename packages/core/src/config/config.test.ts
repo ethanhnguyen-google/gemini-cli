@@ -500,10 +500,12 @@ describe('Server Config (config.ts)', () => {
       const authType = AuthType.USE_GEMINI;
       const mockContentConfig = {
         apiKey: 'test-key',
+        model: 'gemini-pro',
+        modelRouterService: {} as any,
       };
 
       vi.mocked(createContentGeneratorConfig).mockResolvedValue(
-        mockContentConfig,
+        mockContentConfig as any,
       );
 
       await config.refreshAuth(authType);
@@ -529,7 +531,9 @@ describe('Server Config (config.ts)', () => {
         async (_: Config, authType: AuthType | undefined) =>
           ({
             authType,
-          }) as Partial<ContentGeneratorConfig> as ContentGeneratorConfig,
+            model: 'gemini-pro',
+            modelRouterService: {} as any,
+          }) as any,
       );
 
       await config.refreshAuth(AuthType.USE_GEMINI);
@@ -544,7 +548,9 @@ describe('Server Config (config.ts)', () => {
         async (_: Config, authType: AuthType | undefined) =>
           ({
             authType,
-          }) as Partial<ContentGeneratorConfig> as ContentGeneratorConfig,
+            model: 'gemini-pro',
+            modelRouterService: {} as any,
+          }) as any,
       );
 
       await config.refreshAuth(AuthType.USE_GEMINI);
@@ -563,7 +569,9 @@ describe('Server Config (config.ts)', () => {
         async (_: Config, authType: AuthType | undefined) =>
           ({
             authType,
-          }) as Partial<ContentGeneratorConfig> as ContentGeneratorConfig,
+            model: 'gemini-pro',
+            modelRouterService: {} as any,
+          }) as any,
       );
 
       await config.refreshAuth(AuthType.USE_GEMINI);
@@ -582,7 +590,9 @@ describe('Server Config (config.ts)', () => {
         async (_: Config, authType: AuthType | undefined) =>
           ({
             authType,
-          }) as Partial<ContentGeneratorConfig> as ContentGeneratorConfig,
+            model: 'gemini-pro',
+            modelRouterService: {} as any,
+          }) as any,
       );
 
       await config.refreshAuth(AuthType.USE_VERTEX_AI);
@@ -1896,10 +1906,14 @@ describe('BaseLlmClient Lifecycle', () => {
   it('should successfully initialize BaseLlmClient after refreshAuth is called', async () => {
     const config = new Config(baseParams);
     const authType = AuthType.USE_GEMINI;
-    const mockContentConfig = { model: 'gemini-flash', apiKey: 'test-key' };
+    const mockContentConfig = {
+      model: 'gemini-flash',
+      apiKey: 'test-key',
+      modelRouterService: {} as any,
+    };
 
     vi.mocked(createContentGeneratorConfig).mockResolvedValue(
-      mockContentConfig,
+      mockContentConfig as any,
     );
 
     await config.refreshAuth(authType);

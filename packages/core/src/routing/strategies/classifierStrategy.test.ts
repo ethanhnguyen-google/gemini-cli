@@ -61,7 +61,9 @@ describe('ClassifierStrategy', () => {
       getGemini31Launched: vi.fn().mockResolvedValue(false),
       getContentGeneratorConfig: vi.fn().mockReturnValue({
         authType: AuthType.LOGIN_WITH_GOOGLE,
-      }),
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any),
     } as unknown as Config;
     mockBaseLlmClient = {
       generateJson: vi.fn(),
@@ -404,7 +406,9 @@ describe('ClassifierStrategy', () => {
       vi.mocked(mockConfig.getModel).mockReturnValue(PREVIEW_GEMINI_MODEL_AUTO);
       vi.mocked(mockConfig.getContentGeneratorConfig).mockReturnValue({
         authType: AuthType.USE_GEMINI,
-      });
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any);
       const mockApiResponse = {
         reasoning: 'Complex task',
         model_choice: 'pro',

@@ -13,8 +13,9 @@ import {
   debugLogger,
   isAccountSuspendedError,
   ProjectIdRequiredError,
+  getErrorMessage,
+  getAuthTypeFromEnv,
 } from '@google/gemini-cli-core';
-import { getErrorMessage } from '@google/gemini-cli-core';
 import { AuthState } from '../types.js';
 import { validateAuthMethod } from '../../config/auth.js';
 
@@ -29,8 +30,8 @@ export function validateAuthMethodWithSettings(
   if (settings.merged.security.auth.useExternal) {
     return null;
   }
-  // If using Gemini API key, we don't validate it here as we might need to prompt for it.
-  if (authType === AuthType.USE_GEMINI) {
+  // If using Gemini API key or OpenAI spec model, we don't validate it here as we might need to prompt for it.
+  if (authType === AuthType.USE_GEMINI || authType === AuthType.OPENAI) {
     return null;
   }
   return validateAuthMethod(authType);
@@ -45,7 +46,7 @@ export const useAuthCommand = (
   initialAccountSuspensionInfo: AccountSuspensionInfo | null = null,
 ) => {
   const [authState, setAuthState] = useState<AuthState>(
-    initialAuthError ? AuthState.Updating : AuthState.Unauthenticated,
+    AuthState.Unauthenticated,
   );
 
   const [authError, setAuthError] = useState<string | null>(initialAuthError);
@@ -91,15 +92,19 @@ export const useAuthCommand = (
         return;
       }
 
-      const authType = settings.merged.security.auth.selectedType;
+      let authType = settings.merged.security.auth.selectedType;
       if (!authType) {
         if (process.env['GEMINI_API_KEY']) {
           onAuthError(
             'Existing API key detected (GEMINI_API_KEY). Select "Gemini API Key" option to use it.',
           );
-        } else {
-          onAuthError('No authentication method selected.');
+          return;
         }
+        authType = getAuthTypeFromEnv();
+      }
+
+      if (!authType) {
+        onAuthError('No authentication method selected.');
         return;
       }
 

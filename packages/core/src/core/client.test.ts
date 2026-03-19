@@ -199,7 +199,9 @@ describe('Gemini Client (client.ts)', () => {
       apiKey: 'test-key',
       vertexai: false,
       authType: AuthType.USE_GEMINI,
-    };
+      model: 'test-model',
+      modelRouterService: {} as any,
+    } as any;
     mockConfig = {
       getContentGeneratorConfig: vi
         .fn()

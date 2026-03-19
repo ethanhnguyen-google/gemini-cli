@@ -3114,8 +3114,10 @@ describe('AppContainer State Management', () => {
       const config = makeFakeConfig();
       vi.spyOn(config, 'getContentGeneratorConfig').mockReturnValue({
         authType: AuthType.USE_GEMINI,
-        apiKey: 'fake-key',
-      });
+        apiKey: 'test-key',
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any);
       let unmount: () => void;
       await act(async () => {
         const result = renderAppContainer();

@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { inspect } from 'node:util';
 import process from 'node:process';
 import {
+  getAuthTypeFromEnv,
   AuthType,
   createContentGenerator,
   createContentGeneratorConfig,
@@ -498,6 +499,7 @@ export interface ConfigParameters {
   accessibility?: AccessibilitySettings;
   telemetry?: TelemetrySettings;
   usageStatisticsEnabled?: boolean;
+  noTools?: boolean;
   fileFiltering?: {
     respectGitIgnore?: boolean;
     respectGeminiIgnore?: boolean;
@@ -598,9 +600,18 @@ export interface ConfigParameters {
   billing?: {
     overageStrategy?: OverageStrategy;
   };
+  security?: {
+    auth?: {
+      openai?: {
+        baseUrl?: string;
+        apiKey?: string;
+      };
+    };
+  };
 }
 
 export class Config implements McpContext, AgentLoopContext {
+  public readonly debugId = Math.random().toString(36).substring(7);
   private _toolRegistry!: ToolRegistry;
   private mcpClientManager?: McpClientManager;
   private allowedMcpServers: string[];
@@ -647,10 +658,11 @@ export class Config implements McpContext, AgentLoopContext {
   private readonly accessibility: AccessibilitySettings;
   private readonly telemetrySettings: TelemetrySettings;
   private readonly usageStatisticsEnabled: boolean;
+  private readonly noTools: boolean;
   private _geminiClient!: GeminiClient;
   private baseLlmClient!: BaseLlmClient;
   private localLiteRtLmClient?: LocalLiteRtLmClient;
-  private modelRouterService: ModelRouterService;
+  readonly modelRouterService!: ModelRouterService;
   private readonly modelAvailabilityService: ModelAvailabilityService;
   private readonly fileFiltering: {
     respectGitIgnore: boolean;
@@ -715,6 +727,7 @@ export class Config implements McpContext, AgentLoopContext {
   private readonly summarizeToolOutput:
     | Record<string, SummarizeToolOutputSettings>
     | undefined;
+  private readonly disableModelRouterForAuth: AuthType[] | undefined;
   private readonly acpMode: boolean = false;
   private readonly loadMemoryFromIncludeDirectories: boolean = false;
   private readonly includeDirectoryTree: boolean = true;
@@ -737,6 +750,7 @@ export class Config implements McpContext, AgentLoopContext {
   private compressionTruncationCounter = 0;
   private initialized = false;
   private initPromise: Promise<void> | undefined;
+  private generatorInitPromise: Promise<void> | undefined;
   private mcpInitializationPromise: Promise<void> | null = null;
   readonly storage: Storage;
   private readonly fileExclusions: FileExclusions;
@@ -807,6 +821,15 @@ export class Config implements McpContext, AgentLoopContext {
   readonly userHintService: UserHintService;
   private approvedPlanPath: string | undefined;
 
+  private readonly security?: {
+    auth?: {
+      openai?: {
+        baseUrl?: string;
+        apiKey?: string;
+      };
+    };
+  };
+
   constructor(params: ConfigParameters) {
     this._sessionId = params.sessionId;
     this.clientVersion = params.clientVersion ?? 'unknown';
@@ -821,6 +844,7 @@ export class Config implements McpContext, AgentLoopContext {
     this.pendingIncludeDirectories = params.includeDirectories ?? [];
     this.debugMode = params.debugMode;
     this.question = params.question;
+    this.security = params.security;
 
     this.coreTools = params.coreTools;
     this.allowedTools = params.allowedTools;
@@ -854,6 +878,7 @@ export class Config implements McpContext, AgentLoopContext {
       useCliAuth: params.telemetry?.useCliAuth,
     };
     this.usageStatisticsEnabled = params.usageStatisticsEnabled ?? true;
+    this.noTools = params.noTools ?? false;
 
     this.fileFiltering = {
       respectGitIgnore:
@@ -912,6 +937,7 @@ export class Config implements McpContext, AgentLoopContext {
         DEFAULT_PROTECT_LATEST_TURN,
     };
     this.maxSessionTurns = params.maxSessionTurns ?? -1;
+    this.disableModelRouterForAuth = params.disableModelRouterForAuth;
     this.acpMode = params.acpMode ?? false;
     this.listSessions = params.listSessions ?? false;
     this.deleteSession = params.deleteSession;
@@ -1059,8 +1085,53 @@ export class Config implements McpContext, AgentLoopContext {
         );
       }
     }
-    this._geminiClient = new GeminiClient(this);
+    const initialApiKey =
+      params.security?.auth?.openai?.apiKey || process.env['OPENAI_API_KEY'];
+    const initialBaseUrl =
+      params.security?.auth?.openai?.baseUrl ||
+      process.env['OPENAI_BASE_URL'];
+
     this.modelRouterService = new ModelRouterService(this);
+    this._geminiClient = new GeminiClient(this);
+
+    this.generatorInitPromise = (async () => {
+      if (process.env['GEMINI_CLI_DISABLE_ENV_AUTH'] === 'true') {
+        return;
+      }
+      let initialAuthType: AuthType | undefined;
+      if (
+        params.security?.auth?.openai?.baseUrl ||
+        params.security?.auth?.openai?.apiKey
+      ) {
+        initialAuthType = AuthType.OPENAI;
+      } else {
+        initialAuthType = getAuthTypeFromEnv();
+      }
+
+      // Defer heavy auth types to explicit initialize() or refreshAuth() calls to avoid background noise in tests
+      if (
+        initialAuthType === AuthType.COMPUTE_ADC ||
+        initialAuthType === AuthType.LOGIN_WITH_GOOGLE
+      ) {
+        initialAuthType = undefined;
+      }
+
+      this.contentGeneratorConfig = await createContentGeneratorConfig(
+        this,
+        initialAuthType,
+        initialApiKey,
+        initialBaseUrl,
+      );
+
+      this.contentGenerator = await createContentGenerator(
+        this.contentGeneratorConfig,
+        this,
+        this.getSessionId(),
+      );
+    })();
+    this.generatorInitPromise.catch(() => {
+      // Prevent Unhandled Rejection errors in tests when this background promise fails
+    });
 
     // HACK: The settings loading logic doesn't currently merge the default
     // generation config with the user's settings. This means if a user provides
@@ -1109,6 +1180,9 @@ export class Config implements McpContext, AgentLoopContext {
   }
 
   private async _initialize(): Promise<void> {
+    if (this.generatorInitPromise) {
+      await this.generatorInitPromise;
+    }
     await this.storage.initialize();
 
     // Add pending directories to workspace context
@@ -1185,6 +1259,8 @@ export class Config implements McpContext, AgentLoopContext {
           this.getToolRegistry().registerTool(
             new ActivateSkillTool(this, this._messageBus),
           );
+        } else {
+          this.getToolRegistry().unregisterTool(ActivateSkillTool.Name);
         }
       }
     }
@@ -1214,6 +1290,13 @@ export class Config implements McpContext, AgentLoopContext {
     baseUrl?: string,
     customHeaders?: Record<string, string>,
   ) {
+    if (this.generatorInitPromise) {
+      try {
+        await this.generatorInitPromise;
+      } catch (e) {
+        // Ignored, the initial error will be handled elsewhere.
+      }
+    }
     // Reset availability service when switching auth
     this.modelAvailabilityService.reset();
 
@@ -1284,7 +1367,7 @@ export class Config implements McpContext, AgentLoopContext {
     // Fetch admin controls
     await this.ensureExperimentsLoaded();
     const adminControlsEnabled =
-      this.experiments?.flags[ExperimentFlags.ENABLE_ADMIN_CONTROLS]
+      this.experiments?.flags?.[ExperimentFlags.ENABLE_ADMIN_CONTROLS]
         ?.boolValue ?? false;
     const adminControls = await fetchAdminControls(
       codeAssistServer,
@@ -1415,6 +1498,10 @@ export class Config implements McpContext, AgentLoopContext {
 
   getModel(): string {
     return this.model;
+  }
+
+  getDisableModelRouterForAuth(): AuthType[] | undefined {
+    return this.disableModelRouterForAuth;
   }
 
   getDisableLoopDetection(): boolean {
@@ -1946,13 +2033,13 @@ export class Config implements McpContext, AgentLoopContext {
     await this.ensureExperimentsLoaded();
 
     const remoteProtection =
-      this.experiments?.flags[ExperimentFlags.MASKING_PROTECTION_THRESHOLD]
+      this.experiments?.flags?.[ExperimentFlags.MASKING_PROTECTION_THRESHOLD]
         ?.intValue;
     const remotePrunable =
-      this.experiments?.flags[ExperimentFlags.MASKING_PRUNABLE_THRESHOLD]
+      this.experiments?.flags?.[ExperimentFlags.MASKING_PRUNABLE_THRESHOLD]
         ?.intValue;
     const remoteProtectLatest =
-      this.experiments?.flags[ExperimentFlags.MASKING_PROTECT_LATEST_TURN]
+      this.experiments?.flags?.[ExperimentFlags.MASKING_PROTECT_LATEST_TURN]
         ?.boolValue;
 
     const parsedProtection = remoteProtection
@@ -2266,14 +2353,6 @@ export class Config implements McpContext, AgentLoopContext {
     return this.fileDiscoveryService;
   }
 
-  getUsageStatisticsEnabled(): boolean {
-    return this.usageStatisticsEnabled;
-  }
-
-  getAcpMode(): boolean {
-    return this.acpMode;
-  }
-
   async waitForMcpInit(): Promise<void> {
     if (this.mcpInitializationPromise) {
       await this.mcpInitializationPromise;
@@ -2371,9 +2450,6 @@ export class Config implements McpContext, AgentLoopContext {
   /**
    * Returns 'true' if the folder trust feature is enabled.
    */
-  getFolderTrust(): boolean {
-    return this.folderTrust;
-  }
 
   /**
    * Returns 'true' if the workspace is considered "trusted".
@@ -2465,7 +2541,7 @@ export class Config implements McpContext, AgentLoopContext {
     await this.ensureExperimentsLoaded();
 
     const remoteThreshold =
-      this.experiments?.flags[ExperimentFlags.CONTEXT_COMPRESSION_THRESHOLD]
+      this.experiments?.flags?.[ExperimentFlags.CONTEXT_COMPRESSION_THRESHOLD]
         ?.floatValue;
     if (remoteThreshold === 0) {
       return undefined;
@@ -2476,7 +2552,7 @@ export class Config implements McpContext, AgentLoopContext {
   async getUserCaching(): Promise<boolean | undefined> {
     await this.ensureExperimentsLoaded();
 
-    return this.experiments?.flags[ExperimentFlags.USER_CACHING]?.boolValue;
+    return this.experiments?.flags?.[ExperimentFlags.USER_CACHING]?.boolValue;
   }
 
   async getPlanModeRoutingEnabled(): Promise<boolean> {
@@ -2486,14 +2562,14 @@ export class Config implements McpContext, AgentLoopContext {
   async getNumericalRoutingEnabled(): Promise<boolean> {
     await this.ensureExperimentsLoaded();
 
-    return !!this.experiments?.flags[ExperimentFlags.ENABLE_NUMERICAL_ROUTING]
+    return !!this.experiments?.flags?.[ExperimentFlags.ENABLE_NUMERICAL_ROUTING]
       ?.boolValue;
   }
 
   async getClassifierThreshold(): Promise<number | undefined> {
     await this.ensureExperimentsLoaded();
 
-    const flag = this.experiments?.flags[ExperimentFlags.CLASSIFIER_THRESHOLD];
+    const flag = this.experiments?.flags?.[ExperimentFlags.CLASSIFIER_THRESHOLD];
     if (flag?.intValue !== undefined) {
       return parseInt(flag.intValue, 10);
     }
@@ -2503,7 +2579,7 @@ export class Config implements McpContext, AgentLoopContext {
   async getBannerTextNoCapacityIssues(): Promise<string> {
     await this.ensureExperimentsLoaded();
     return (
-      this.experiments?.flags[ExperimentFlags.BANNER_TEXT_NO_CAPACITY_ISSUES]
+      this.experiments?.flags?.[ExperimentFlags.BANNER_TEXT_NO_CAPACITY_ISSUES]
         ?.stringValue ?? ''
     );
   }
@@ -2511,7 +2587,7 @@ export class Config implements McpContext, AgentLoopContext {
   async getBannerTextCapacityIssues(): Promise<string> {
     await this.ensureExperimentsLoaded();
     return (
-      this.experiments?.flags[ExperimentFlags.BANNER_TEXT_CAPACITY_ISSUES]
+      this.experiments?.flags?.[ExperimentFlags.BANNER_TEXT_CAPACITY_ISSUES]
         ?.stringValue ?? ''
     );
   }
@@ -2541,7 +2617,7 @@ export class Config implements McpContext, AgentLoopContext {
       return true;
     }
     return (
-      this.experiments?.flags[ExperimentFlags.GEMINI_3_1_PRO_LAUNCHED]
+      this.experiments?.flags?.[ExperimentFlags.GEMINI_3_1_PRO_LAUNCHED]
         ?.boolValue ?? false
     );
   }
@@ -2593,7 +2669,7 @@ export class Config implements McpContext, AgentLoopContext {
       );
       this.getSkillManager().setDisabledSkills(this.disabledSkills);
 
-      // Re-register ActivateSkillTool to update its schema with the newly discovered skills
+      // Re-register ActivateSkillTool to update its schema with the discovered enabled skill enums
       if (this.getSkillManager().getSkills().length > 0) {
         this.getToolRegistry().unregisterTool(ActivateSkillTool.Name);
         this.getToolRegistry().registerTool(
@@ -2686,6 +2762,26 @@ export class Config implements McpContext, AgentLoopContext {
   }
   getScreenReader(): boolean {
     return this.accessibility.screenReader ?? false;
+  }
+
+  getOpenaiSettings() {
+    return this.security?.auth?.openai;
+  }
+
+  getNoTools(): boolean {
+    return this.noTools;
+  }
+
+  getAcpMode(): boolean {
+    return this.acpMode;
+  }
+
+  getUsageStatisticsEnabled(): boolean {
+    return this.usageStatisticsEnabled;
+  }
+
+  getFolderTrust(): boolean {
+    return this.folderTrust;
   }
 
   getTruncateToolOutputThreshold(): number {
@@ -3040,10 +3136,6 @@ export class Config implements McpContext, AgentLoopContext {
     if (client?.isInitialized()) {
       await client.setTools();
       client.updateSystemInstruction();
-    } else {
-      debugLogger.debug(
-        '[Config] GeminiClient not initialized; skipping live prompt/tool refresh.',
-      );
     }
   };
 

@@ -145,10 +145,20 @@ export function AuthDialog({
             return;
           }
         }
+
+        if (authType === AuthType.OPENAI) {
+          const openai = config.getOpenaiSettings();
+          if (!openai?.baseUrl) {
+            onAuthError(
+              'OpenAI Spec Model requires a Base URL to be configured (via settings, env vars, or CLI flags).',
+            );
+            return;
+          }
+        }
       }
       setAuthState(AuthState.Unauthenticated);
     },
-    [settings, config, setAuthState, exiting, setAuthContext],
+    [settings, config, setAuthState, exiting, setAuthContext, onAuthError],
   );
 
   const handleAuthSelect = (authMethod: AuthType) => {

@@ -148,7 +148,9 @@ describe('policyHelpers', () => {
       const config = createMockConfig({
         getModel: () => 'auto-gemini-3',
         getGemini31LaunchedSync: () => true,
-        getContentGeneratorConfig: () => ({ authType: AuthType.USE_GEMINI }),
+        getContentGeneratorConfig: () =>
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          ({ authType: AuthType.USE_GEMINI }) as any,
       });
       const chain = resolvePolicyChain(config);
       expect(chain[0]?.model).toBe(PREVIEW_GEMINI_3_1_CUSTOM_TOOLS_MODEL);

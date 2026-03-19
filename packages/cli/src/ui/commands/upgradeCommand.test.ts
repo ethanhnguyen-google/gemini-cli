@@ -34,7 +34,9 @@ describe('upgradeCommand', () => {
         config: {
           getContentGeneratorConfig: vi.fn().mockReturnValue({
             authType: AuthType.LOGIN_WITH_GOOGLE,
-          }),
+            model: 'test-model',
+            modelRouterService: {} as any,
+          } as any),
         },
       },
     } as unknown as CommandContext);
@@ -62,7 +64,9 @@ describe('upgradeCommand', () => {
       mockContext.services.config!.getContentGeneratorConfig,
     ).mockReturnValue({
       authType: AuthType.USE_GEMINI,
-    });
+      model: 'test-model',
+      modelRouterService: {} as any,
+    } as any);
 
     if (!upgradeCommand.action) {
       throw new Error('The upgrade command must have an action.');

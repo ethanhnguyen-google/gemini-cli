@@ -75,16 +75,32 @@ describe('AuthDialog', () => {
     onAuthError: (error: string | null) => void;
     setAuthContext: (context: { requiresRestart?: boolean }) => void;
   };
+  let originalEnv: Record<string, string | undefined> = {};
+
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv('CLOUD_SHELL', undefined as unknown as string);
-    vi.stubEnv('GEMINI_CLI_USE_COMPUTE_ADC', undefined as unknown as string);
-    vi.stubEnv('GEMINI_DEFAULT_AUTH_TYPE', undefined as unknown as string);
-    vi.stubEnv('GEMINI_API_KEY', undefined as unknown as string);
+    const envVars = [
+      'CLOUD_SHELL',
+      'GEMINI_CLI_USE_COMPUTE_ADC',
+      'GEMINI_DEFAULT_AUTH_TYPE',
+      'GEMINI_API_KEY',
+      'GEMINI_CLI_DISABLE_ENV_AUTH',
+      'GOOGLE_GENAI_USE_GCA',
+      'GOOGLE_GENAI_USE_VERTEX_AI',
+      'OPENAI_API_KEY',
+      'OPENAI_BASE_URL',
+    ];
+    for (const key of envVars) {
+      originalEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    process.env['GEMINI_CLI_DISABLE_ENV_AUTH'] = 'true';
 
     props = {
       config: {
         isBrowserLaunchSuppressed: vi.fn().mockReturnValue(false),
+        refreshAuth: vi.fn().mockImplementation(() => Promise.resolve()),
+        getOpenaiSettings: vi.fn().mockReturnValue(undefined),
       } as unknown as Config,
       settings: {
         merged: {
@@ -102,6 +118,14 @@ describe('AuthDialog', () => {
   });
 
   afterEach(() => {
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    originalEnv = {};
     vi.unstubAllEnvs();
   });
 

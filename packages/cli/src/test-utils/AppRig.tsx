@@ -279,7 +279,9 @@ export class AppRig {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         proxy: gcConfig.getProxy(),
         apiKey: process.env['GEMINI_API_KEY'] || 'test-api-key',
-      };
+        model: gcConfig.getModel(),
+        modelRouterService: {} as any,
+      } as any;
 
       gcConfig.contentGenerator = await createContentGenerator(
         newContentGeneratorConfig,

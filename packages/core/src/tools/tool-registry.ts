@@ -539,6 +539,9 @@ export class ToolRegistry {
    * @returns An array of FunctionDeclarations.
    */
   getFunctionDeclarations(modelId?: string): FunctionDeclaration[] {
+    if (this.config.getNoTools()) {
+      return [];
+    }
     const isPlanMode = this.config.getApprovalMode() === ApprovalMode.PLAN;
     const plansDir = this.config.storage.getPlansDir();
 

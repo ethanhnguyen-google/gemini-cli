@@ -56,6 +56,7 @@ import {
   recordSlowRender,
   coreEvents,
   CoreEvent,
+  getAuthTypeFromEnv,
   createWorkingStdio,
   patchStdio,
   writeToStdout,
@@ -454,20 +455,19 @@ export async function main() {
   let initialAuthFailed = false;
   if (!settings.merged.security.auth.useExternal) {
     try {
+      const startupAuthType = getAuthTypeFromEnv() ?? settings.merged.security.auth.selectedType;
       if (
         partialConfig.isInteractive() &&
-        settings.merged.security.auth.selectedType
+        startupAuthType
       ) {
         const err = validateAuthMethod(
-          settings.merged.security.auth.selectedType,
+          startupAuthType,
         );
         if (err) {
           throw new Error(err);
         }
 
-        await partialConfig.refreshAuth(
-          settings.merged.security.auth.selectedType,
-        );
+        await partialConfig.refreshAuth(startupAuthType);
       } else if (!partialConfig.isInteractive()) {
         const authType = await validateNonInteractiveAuth(
           settings.merged.security.auth.selectedType,
@@ -663,13 +663,16 @@ export async function main() {
     const initializationResult = await initializeApp(config, settings);
     initAppHandle?.end();
 
+    const activeAuthType =
+      config.getContentGeneratorConfig()?.authType ??
+      getAuthTypeFromEnv() ??
+      settings.merged.security.auth.selectedType;
     if (
-      settings.merged.security.auth.selectedType ===
-        AuthType.LOGIN_WITH_GOOGLE &&
+      activeAuthType === AuthType.LOGIN_WITH_GOOGLE &&
       config.isBrowserLaunchSuppressed()
     ) {
       // Do oauth before app renders to make copying the link possible.
-      await getOauthClient(settings.merged.security.auth.selectedType, config);
+      await getOauthClient(activeAuthType, config);
     }
 
     if (config.getAcpMode()) {

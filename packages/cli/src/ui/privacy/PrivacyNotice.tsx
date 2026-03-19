@@ -28,6 +28,7 @@ const PrivacyNoticeText = ({
     case AuthType.USE_GEMINI:
       return <GeminiPrivacyNotice onExit={onExit} />;
     case AuthType.USE_VERTEX_AI:
+    case AuthType.OPENAI:
       return <CloudPaidPrivacyNotice onExit={onExit} />;
     case AuthType.LOGIN_WITH_GOOGLE:
     default:

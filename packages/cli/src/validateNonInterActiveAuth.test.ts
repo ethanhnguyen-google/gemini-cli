@@ -26,16 +26,39 @@ import type { Config } from '@google/gemini-cli-core';
 import * as auth from './config/auth.js';
 import { type LoadedSettings } from './config/settings.js';
 
+vi.mock('@google/gemini-cli-core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@google/gemini-cli-core')>();
+  return {
+    ...actual,
+    makeFakeConfig: () => ({
+      getOutputFormat: vi.fn().mockReturnValue(actual.OutputFormat.TEXT),
+      getSessionId: vi.fn().mockReturnValue('test-session-id'),
+      getContentGeneratorConfig: vi.fn().mockReturnValue({
+        authType: actual.AuthType.USE_GEMINI,
+        model: 'gemini-pro',
+      }),
+    }),
+  };
+});
+
 function createLocalMockConfig(overrides: Partial<Config> = {}): Config {
-  const config = makeFakeConfig();
-  Object.assign(config, overrides);
-  return config;
+  const config = makeFakeConfig() as any;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (typeof config[key] === 'function' && typeof value === 'function') {
+      config[key] = value;
+    } else {
+      config[key] = value;
+    }
+  }
+  return config as Config;
 }
 
 describe('validateNonInterActiveAuth', () => {
   let originalEnvGeminiApiKey: string | undefined;
   let originalEnvVertexAi: string | undefined;
   let originalEnvGcp: string | undefined;
+  let originalEnvOpenAiKey: string | undefined;
+  let originalEnvOpenAiBaseUrl: string | undefined;
   let debugLoggerErrorSpy: ReturnType<typeof vi.spyOn>;
   let coreEventsEmitFeedbackSpy: MockInstance;
   let processExitSpy: MockInstance;
@@ -43,11 +66,15 @@ describe('validateNonInterActiveAuth', () => {
 
   beforeEach(() => {
     originalEnvGeminiApiKey = process.env['GEMINI_API_KEY'];
-    originalEnvVertexAi = process.env['GOOGLE_GENAI_USE_VERTEXAI'];
+    originalEnvVertexAi = process.env['GOOGLE_GENAI_USE_VERTEX_AI'];
     originalEnvGcp = process.env['GOOGLE_GENAI_USE_GCA'];
+    originalEnvOpenAiKey = process.env['OPENAI_API_KEY'];
+    originalEnvOpenAiBaseUrl = process.env['OPENAI_BASE_URL'];
     delete process.env['GEMINI_API_KEY'];
-    delete process.env['GOOGLE_GENAI_USE_VERTEXAI'];
+    delete process.env['GOOGLE_GENAI_USE_VERTEX_AI'];
     delete process.env['GOOGLE_GENAI_USE_GCA'];
+    delete process.env['OPENAI_API_KEY'];
+    delete process.env['OPENAI_BASE_URL'];
     debugLoggerErrorSpy = vi
       .spyOn(debugLogger, 'error')
       .mockImplementation(() => {});
@@ -88,14 +115,24 @@ describe('validateNonInterActiveAuth', () => {
       delete process.env['GEMINI_API_KEY'];
     }
     if (originalEnvVertexAi !== undefined) {
-      process.env['GOOGLE_GENAI_USE_VERTEXAI'] = originalEnvVertexAi;
+      process.env['GOOGLE_GENAI_USE_VERTEX_AI'] = originalEnvVertexAi;
     } else {
-      delete process.env['GOOGLE_GENAI_USE_VERTEXAI'];
+      delete process.env['GOOGLE_GENAI_USE_VERTEX_AI'];
     }
     if (originalEnvGcp !== undefined) {
       process.env['GOOGLE_GENAI_USE_GCA'] = originalEnvGcp;
     } else {
       delete process.env['GOOGLE_GENAI_USE_GCA'];
+    }
+    if (originalEnvOpenAiKey !== undefined) {
+      process.env['OPENAI_API_KEY'] = originalEnvOpenAiKey;
+    } else {
+      delete process.env['OPENAI_API_KEY'];
+    }
+    if (originalEnvOpenAiBaseUrl !== undefined) {
+      process.env['OPENAI_BASE_URL'] = originalEnvOpenAiBaseUrl;
+    } else {
+      delete process.env['OPENAI_BASE_URL'];
     }
     vi.restoreAllMocks();
   });
@@ -154,8 +191,8 @@ describe('validateNonInterActiveAuth', () => {
     expect(debugLoggerErrorSpy).not.toHaveBeenCalled();
   });
 
-  it('uses USE_VERTEX_AI if GOOGLE_GENAI_USE_VERTEXAI is true (with GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION)', async () => {
-    process.env['GOOGLE_GENAI_USE_VERTEXAI'] = 'true';
+  it('uses USE_VERTEX_AI if GOOGLE_GENAI_USE_VERTEX_AI is true (with GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION)', async () => {
+    process.env['GOOGLE_GENAI_USE_VERTEX_AI'] = 'true';
     process.env['GOOGLE_CLOUD_PROJECT'] = 'test-project';
     process.env['GOOGLE_CLOUD_LOCATION'] = 'us-central1';
     const nonInteractiveConfig = createLocalMockConfig({});
@@ -169,8 +206,8 @@ describe('validateNonInterActiveAuth', () => {
     expect(debugLoggerErrorSpy).not.toHaveBeenCalled();
   });
 
-  it('uses USE_VERTEX_AI if GOOGLE_GENAI_USE_VERTEXAI is true and GOOGLE_API_KEY is set', async () => {
-    process.env['GOOGLE_GENAI_USE_VERTEXAI'] = 'true';
+  it('uses USE_VERTEX_AI if GOOGLE_GENAI_USE_VERTEX_AI is true and GOOGLE_API_KEY is set', async () => {
+    process.env['GOOGLE_GENAI_USE_VERTEX_AI'] = 'true';
     process.env['GOOGLE_API_KEY'] = 'vertex-api-key';
     const nonInteractiveConfig = createLocalMockConfig({});
     await validateNonInteractiveAuth(
@@ -186,7 +223,7 @@ describe('validateNonInterActiveAuth', () => {
   it('uses LOGIN_WITH_GOOGLE if GOOGLE_GENAI_USE_GCA is set, even with other env vars', async () => {
     process.env['GOOGLE_GENAI_USE_GCA'] = 'true';
     process.env['GEMINI_API_KEY'] = 'fake-key';
-    process.env['GOOGLE_GENAI_USE_VERTEXAI'] = 'true';
+    process.env['GOOGLE_GENAI_USE_VERTEX_AI'] = 'true';
     process.env['GOOGLE_CLOUD_PROJECT'] = 'test-project';
     process.env['GOOGLE_CLOUD_LOCATION'] = 'us-central1';
     const nonInteractiveConfig = createLocalMockConfig({});
@@ -200,9 +237,9 @@ describe('validateNonInterActiveAuth', () => {
     expect(debugLoggerErrorSpy).not.toHaveBeenCalled();
   });
 
-  it('uses USE_VERTEX_AI if both GEMINI_API_KEY and GOOGLE_GENAI_USE_VERTEXAI are set', async () => {
+  it('uses USE_VERTEX_AI if both GEMINI_API_KEY and GOOGLE_GENAI_USE_VERTEX_AI are set', async () => {
     process.env['GEMINI_API_KEY'] = 'fake-key';
-    process.env['GOOGLE_GENAI_USE_VERTEXAI'] = 'true';
+    process.env['GOOGLE_GENAI_USE_VERTEX_AI'] = 'true';
     process.env['GOOGLE_CLOUD_PROJECT'] = 'test-project';
     process.env['GOOGLE_CLOUD_LOCATION'] = 'us-central1';
     const nonInteractiveConfig = createLocalMockConfig({});
@@ -216,8 +253,8 @@ describe('validateNonInterActiveAuth', () => {
     expect(debugLoggerErrorSpy).not.toHaveBeenCalled();
   });
 
-  it('uses USE_GEMINI if GOOGLE_GENAI_USE_VERTEXAI is false, GEMINI_API_KEY is set, and project/location are available', async () => {
-    process.env['GOOGLE_GENAI_USE_VERTEXAI'] = 'false';
+  it('uses USE_GEMINI if GOOGLE_GENAI_USE_VERTEX_AI is false, GEMINI_API_KEY is set, and project/location are available', async () => {
+    process.env['GOOGLE_GENAI_USE_VERTEX_AI'] = 'false';
     process.env['GEMINI_API_KEY'] = 'fake-key';
     process.env['GOOGLE_CLOUD_PROJECT'] = 'test-project';
     process.env['GOOGLE_CLOUD_LOCATION'] = 'us-central1';

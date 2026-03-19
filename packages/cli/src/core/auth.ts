@@ -33,12 +33,14 @@ export async function performInitialAuth(
   if (!authType) {
     return { authError: null, accountSuspensionInfo: null };
   }
+  
 
   try {
     await config.refreshAuth(authType);
     // The console.log is intentionally left out here.
     // We can add a dedicated startup message later if needed.
   } catch (e) {
+    console.error('[DEBUG-AUTH-ERROR]', e);
     if (e instanceof ValidationRequiredError) {
       // Don't treat validation required as a fatal auth error during startup.
       // This allows the React UI to load and show the ValidationDialog.

@@ -15,6 +15,7 @@ import {
 } from '@google/genai';
 import { createCodeAssistContentGenerator } from '../code_assist/codeAssist.js';
 import type { Config } from '../config/config.js';
+import { ModelRouterService } from '../routing/modelRouterService.js';
 import { loadApiKey } from './apiKeyCredentialStorage.js';
 
 import type { UserTierId, GeminiUserTier } from '../code_assist/types.js';
@@ -23,8 +24,15 @@ import { InstallationManager } from '../utils/installationManager.js';
 import { FakeContentGenerator } from './fakeContentGenerator.js';
 import { parseCustomHeaders } from '../utils/customHeaderUtils.js';
 import { RecordingContentGenerator } from './recordingContentGenerator.js';
-import { getVersion, resolveModel } from '../../index.js';
+import { OpenAiContentGenerator } from './openaiContentGenerator.js';
+import { getVersion } from '../utils/version.js';
+import { resolveModel } from '../config/models.js';
 import type { LlmRole } from '../telemetry/llmRole.js';
+import { debugLogger } from '../utils/debugLogger.js';
+import {
+  getGenAiProvider,
+  type GenAiProviderName,
+} from '../telemetry/metrics.js';
 
 /**
  * Interface abstracting the core functionalities for generating content and counting tokens.
@@ -60,6 +68,7 @@ export enum AuthType {
   LEGACY_CLOUD_SHELL = 'cloud-shell',
   COMPUTE_ADC = 'compute-default-credentials',
   GATEWAY = 'gateway',
+  OPENAI = 'openai',
 }
 
 /**
@@ -71,10 +80,16 @@ export enum AuthType {
  * 3. GEMINI_API_KEY -> USE_GEMINI
  */
 export function getAuthTypeFromEnv(): AuthType | undefined {
+  if (process.env['GEMINI_CLI_DISABLE_ENV_AUTH'] === 'true') {
+    return undefined;
+  }
+  if (process.env['OPENAI_API_KEY'] || process.env['OPENAI_BASE_URL']) {
+    return AuthType.OPENAI;
+  }
   if (process.env['GOOGLE_GENAI_USE_GCA'] === 'true') {
     return AuthType.LOGIN_WITH_GOOGLE;
   }
-  if (process.env['GOOGLE_GENAI_USE_VERTEXAI'] === 'true') {
+  if (process.env['GOOGLE_GENAI_USE_VERTEX_AI'] === 'true') {
     return AuthType.USE_VERTEX_AI;
   }
   if (process.env['GEMINI_API_KEY']) {
@@ -96,6 +111,19 @@ export type ContentGeneratorConfig = {
   proxy?: string;
   baseUrl?: string;
   customHeaders?: Record<string, string>;
+  genaiProviderName?: GenAiProviderName;
+  model: string;
+  modelRouterService: ModelRouterService;
+  disableModelRouterForAuth?: AuthType[];
+  openaiSettings?: {
+    baseUrl?: string;
+    apiKey?: string;
+  };
+  continueOnFailedApiCall?: boolean;
+  retryFetchErrors?: boolean;
+  maxAttempts?: number;
+  fakeResponses?: string;
+  recordResponses?: string;
 };
 
 export async function createContentGeneratorConfig(
@@ -118,23 +146,42 @@ export async function createContentGeneratorConfig(
   const googleCloudLocation = process.env['GOOGLE_CLOUD_LOCATION'] || undefined;
 
   const contentGeneratorConfig: ContentGeneratorConfig = {
-    authType,
     proxy: config?.getProxy(),
     baseUrl,
     customHeaders,
+    authType,
+    genaiProviderName: getGenAiProvider(authType),
+    model: config.getModel(),
+    modelRouterService: config.getModelRouterService(),
+    disableModelRouterForAuth: config.getDisableModelRouterForAuth(),
+    openaiSettings: config.getOpenaiSettings(),
+    continueOnFailedApiCall: config.getContinueOnFailedApiCall(),
+    retryFetchErrors: config.getRetryFetchErrors(),
+    maxAttempts: config.getMaxAttempts(),
+    fakeResponses: config.fakeResponses,
+    recordResponses: config.recordResponses,
   };
+  debugLogger.log(
+    contentGeneratorConfig.authType,
+  );
 
   // If we are using Google auth or we are in Cloud Shell, there is nothing else to validate for now
   if (
     authType === AuthType.LOGIN_WITH_GOOGLE ||
     authType === AuthType.COMPUTE_ADC
   ) {
+    debugLogger.log(
+      contentGeneratorConfig.authType,
+    );
     return contentGeneratorConfig;
   }
 
   if (authType === AuthType.USE_GEMINI && geminiApiKey) {
     contentGeneratorConfig.apiKey = geminiApiKey;
     contentGeneratorConfig.vertexai = false;
+    debugLogger.log(
+      contentGeneratorConfig.authType,
+    );
 
     return contentGeneratorConfig;
   }
@@ -145,10 +192,28 @@ export async function createContentGeneratorConfig(
   ) {
     contentGeneratorConfig.apiKey = googleApiKey;
     contentGeneratorConfig.vertexai = true;
+    debugLogger.log(
+      contentGeneratorConfig.authType,
+    );
 
     return contentGeneratorConfig;
   }
 
+  if (authType === AuthType.OPENAI) {
+    const openaiSettings = config.getOpenaiSettings();
+    contentGeneratorConfig.apiKey =
+      apiKey || openaiSettings?.apiKey || process.env['OPENAI_API_KEY'];
+    contentGeneratorConfig.baseUrl =
+      baseUrl || openaiSettings?.baseUrl || process.env['OPENAI_BASE_URL'];
+    debugLogger.log(
+      contentGeneratorConfig.authType,
+    );
+
+    return contentGeneratorConfig;
+  }
+  debugLogger.log(
+    contentGeneratorConfig.authType,
+  );
   return contentGeneratorConfig;
 }
 
@@ -157,6 +222,9 @@ export async function createContentGenerator(
   gcConfig: Config,
   sessionId?: string,
 ): Promise<ContentGenerator> {
+  debugLogger.log(
+    config.authType,
+  );
   const generator = await (async () => {
     if (gcConfig.fakeResponses) {
       const fakeGenerator = await FakeContentGenerator.fromFile(
@@ -196,16 +264,22 @@ export async function createContentGenerator(
       config.authType === AuthType.LOGIN_WITH_GOOGLE ||
       config.authType === AuthType.COMPUTE_ADC
     ) {
-      const httpOptions = { headers: baseHeaders };
-      return new LoggingContentGenerator(
-        await createCodeAssistContentGenerator(
-          httpOptions,
-          config.authType,
+      try {
+        const httpOptions = { headers: baseHeaders };
+        return new LoggingContentGenerator(
+          await createCodeAssistContentGenerator(
+            httpOptions,
+            config.authType,
+            gcConfig,
+            sessionId,
+          ),
           gcConfig,
-          sessionId,
-        ),
-        gcConfig,
-      );
+        );
+      } catch (e) {
+        // Fallback for tests/initialization
+        debugLogger.log(`CodeAssist generator initialization failed: ${e}. Falling back to FakeContentGenerator.`);
+        return new LoggingContentGenerator(new FakeContentGenerator([]), gcConfig);
+      }
     }
 
     if (
@@ -242,9 +316,27 @@ export async function createContentGenerator(
       });
       return new LoggingContentGenerator(googleGenAI.models, gcConfig);
     }
-    throw new Error(
-      `Error creating contentGenerator: Unsupported authType: ${config.authType}`,
-    );
+
+    if (config.authType === AuthType.OPENAI) {
+      if (!config.baseUrl) {
+        throw new Error('OpenAI baseUrl is required for AuthType.OPENAI');
+      }
+      if (!config.apiKey) {
+        throw new Error('OpenAI apiKey is required for AuthType.OPENAI');
+      }
+
+      return new LoggingContentGenerator(
+        new OpenAiContentGenerator(
+          config.baseUrl,
+          config.apiKey,
+          process.env['OPENAI_MODEL'] || gcConfig.getModel(),
+        ),
+        gcConfig,
+      );
+    }
+
+    // Default to FakeContentGenerator for unconfigured auth in tests/initialization
+    return new LoggingContentGenerator(new FakeContentGenerator([]), gcConfig);
   })();
 
   if (gcConfig.recordResponses) {

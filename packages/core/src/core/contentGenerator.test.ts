@@ -32,6 +32,12 @@ const mockConfig = {
   getModel: vi.fn().mockReturnValue('gemini-pro'),
   getProxy: vi.fn().mockReturnValue(undefined),
   getUsageStatisticsEnabled: vi.fn().mockReturnValue(true),
+  getModelRouterService: vi.fn().mockReturnValue({}),
+  getDisableModelRouterForAuth: vi.fn().mockReturnValue(undefined),
+  getOpenaiSettings: vi.fn().mockReturnValue(undefined),
+  getContinueOnFailedApiCall: vi.fn().mockReturnValue(true),
+  getRetryFetchErrors: vi.fn().mockReturnValue(false),
+  getMaxAttempts: vi.fn().mockReturnValue(3),
 } as unknown as Config;
 
 describe('createContentGenerator', () => {
@@ -56,7 +62,9 @@ describe('createContentGenerator', () => {
     const generator = await createContentGenerator(
       {
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfigWithFake,
     );
     expect(FakeContentGenerator.fromFile).toHaveBeenCalledWith(
@@ -77,7 +85,9 @@ describe('createContentGenerator', () => {
     const generator = await createContentGenerator(
       {
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfigWithRecordResponses,
     );
     expect(generator).toBeInstanceOf(RecordingContentGenerator);
@@ -91,7 +101,9 @@ describe('createContentGenerator', () => {
     const generator = await createContentGenerator(
       {
         authType: AuthType.LOGIN_WITH_GOOGLE,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
     expect(createCodeAssistContentGenerator).toHaveBeenCalled();
@@ -108,7 +120,9 @@ describe('createContentGenerator', () => {
     const generator = await createContentGenerator(
       {
         authType: AuthType.COMPUTE_ADC,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
     expect(createCodeAssistContentGenerator).toHaveBeenCalled();
@@ -135,7 +149,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
     expect(GoogleGenAI).toHaveBeenCalledWith({
@@ -165,7 +181,9 @@ describe('createContentGenerator', () => {
     await createContentGenerator(
       {
         authType: AuthType.LOGIN_WITH_GOOGLE,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -203,7 +221,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -246,7 +266,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -279,7 +301,11 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        modelRouterService: {} as any,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
       mockConfig,
     );
 
@@ -317,7 +343,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
     expect(GoogleGenAI).toHaveBeenCalledWith({
@@ -351,7 +379,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -383,7 +413,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -421,7 +453,9 @@ describe('createContentGenerator', () => {
       {
         apiKey: 'test-api-key',
         authType: AuthType.USE_GEMINI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -460,7 +494,9 @@ describe('createContentGenerator', () => {
         apiKey: 'test-api-key',
         vertexai: true,
         authType: AuthType.USE_VERTEX_AI,
-      },
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any,
       mockConfig,
     );
 
@@ -483,6 +519,12 @@ describe('createContentGeneratorConfig', () => {
     setModel: vi.fn(),
     flashFallbackHandler: vi.fn(),
     getProxy: vi.fn(),
+    getModelRouterService: vi.fn().mockReturnValue({}),
+    getDisableModelRouterForAuth: vi.fn().mockReturnValue(undefined),
+    getOpenaiSettings: vi.fn().mockReturnValue(undefined),
+    getContinueOnFailedApiCall: vi.fn().mockReturnValue(true),
+    getRetryFetchErrors: vi.fn().mockReturnValue(false),
+    getMaxAttempts: vi.fn().mockReturnValue(3),
   } as unknown as Config;
 
   beforeEach(() => {

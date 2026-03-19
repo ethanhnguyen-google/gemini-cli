@@ -1615,6 +1615,36 @@ const SETTINGS_SCHEMA = {
             description: 'Whether to use an external authentication flow.',
             showInDialog: false,
           },
+          openai: {
+            type: 'object',
+            label: 'OpenAI Spec Model',
+            category: 'Security',
+            requiresRestart: true,
+            default: {},
+            description: 'Configuration for OpenAI-compatible model endpoints.',
+            showInDialog: true,
+            properties: {
+              baseUrl: {
+                type: 'string',
+                label: 'Base URL',
+                category: 'Security',
+                requiresRestart: true,
+                default: undefined as string | undefined,
+                description:
+                  'The base URL for the OpenAI-compatible API endpoint (e.g., https://api.openai.com/v1).',
+                showInDialog: true,
+              },
+              apiKey: {
+                type: 'string',
+                label: 'API Key',
+                category: 'Security',
+                requiresRestart: true,
+                default: undefined as string | undefined,
+                description: 'The API key for the OpenAI-compatible endpoint.',
+                showInDialog: true,
+              },
+            },
+          },
         },
       },
       enableConseca: {

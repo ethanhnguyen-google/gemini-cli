@@ -44,6 +44,7 @@ describe('initializer', () => {
     getToolRegistry: ReturnType<typeof vi.fn>;
     getIdeMode: ReturnType<typeof vi.fn>;
     getGeminiMdFileCount: ReturnType<typeof vi.fn>;
+    getContentGeneratorConfig: ReturnType<typeof vi.fn>;
   };
   let mockSettings: LoadedSettings;
   let mockIdeClient: {
@@ -56,6 +57,7 @@ describe('initializer', () => {
       getToolRegistry: vi.fn(),
       getIdeMode: vi.fn().mockReturnValue(false),
       getGeminiMdFileCount: vi.fn().mockReturnValue(5),
+      getContentGeneratorConfig: vi.fn().mockReturnValue({ authType: 'oauth' }),
     };
     mockSettings = {
       merged: {
@@ -136,6 +138,7 @@ describe('initializer', () => {
 
   it('should handle undefined auth type', async () => {
     mockSettings.merged.security.auth.selectedType = undefined;
+    mockConfig.getContentGeneratorConfig.mockReturnValue(undefined);
     const result = await initializeApp(
       mockConfig as unknown as Config,
       mockSettings,

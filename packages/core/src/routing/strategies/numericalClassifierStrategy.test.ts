@@ -60,7 +60,9 @@ describe('NumericalClassifierStrategy', () => {
       getGemini31Launched: vi.fn().mockResolvedValue(false),
       getContentGeneratorConfig: vi.fn().mockReturnValue({
         authType: AuthType.LOGIN_WITH_GOOGLE,
-      }),
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any),
     } as unknown as Config;
     mockBaseLlmClient = {
       generateJson: vi.fn(),
@@ -605,7 +607,9 @@ describe('NumericalClassifierStrategy', () => {
       vi.mocked(mockConfig.getGemini31Launched).mockResolvedValue(true);
       vi.mocked(mockConfig.getContentGeneratorConfig).mockReturnValue({
         authType: AuthType.USE_GEMINI,
-      });
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any);
       const mockApiResponse = {
         complexity_reasoning: 'Complex task',
         complexity_score: 80,
@@ -628,7 +632,9 @@ describe('NumericalClassifierStrategy', () => {
       vi.mocked(mockConfig.getGemini31Launched).mockResolvedValue(true);
       vi.mocked(mockConfig.getContentGeneratorConfig).mockReturnValue({
         authType: AuthType.USE_VERTEX_AI,
-      });
+        model: 'test-model',
+        modelRouterService: {} as any,
+      } as any);
       const mockApiResponse = {
         complexity_reasoning: 'Complex task',
         complexity_score: 80,
